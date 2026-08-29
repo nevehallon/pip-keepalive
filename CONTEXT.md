@@ -15,7 +15,7 @@ The browser entering PiP for a video at tab-switch time. "Fire" is the verb for 
 _Avoid_: auto-PiP (ambiguous — the browser feature vs our steering)
 
 **eligibility**:
-Whether a video qualifies for promotion at a given moment: playing, not already in PiP, no `disablePictureInPicture`, has a video track.
+Whether a video qualifies for promotion at a given moment: playing, not already in PiP, no `disablePictureInPicture`. Track presence is never measured up front — `videoTracks.length` reads 0 on HLS/MSE streams Chrome still accepts into PiP — so Chrome's own `requestPictureInPicture()` rejection is the authority.
 _Avoid_: playable, valid, promotable
 
 **candidate registry**:
@@ -23,7 +23,7 @@ The live set of eligible videos a content script maintains per document (Mutatio
 _Avoid_: video list, cache
 
 **pip-ready**:
-Whether a video can enter PiP given a user gesture right now: `pictureInPictureEnabled` true, not already in PiP, no `disablePictureInPicture`, readyState ≥ HAVE_METADATA, has a video track. Unlike eligibility, a paused video can be pip-ready. The manual hover button appears on pip-ready videos.
+Whether a video can enter PiP given a user gesture right now: `pictureInPictureEnabled` true, not already in PiP, no `disablePictureInPicture`, readyState ≥ HAVE_METADATA. Track presence is delegated to the platform (Chrome's `requestPictureInPicture()` rejection) — `videoTracks.length` is unreliable on HLS/MSE streams. Unlike eligibility, a paused video can be pip-ready. The manual hover button appears on pip-ready videos.
 _Avoid_: eligible, promotable (both over-broad — they imply playing)
 
 **heuristic precedence**:

@@ -20,18 +20,14 @@ const MIN_HEIGHT = 36
 const INSET = 8
 const BUTTON_WIDTH = 48
 
-type VideoWithTracks = HTMLVideoElement & { videoTracks?: { length: number } }
-
-function hasVideoTrack(video: HTMLVideoElement): boolean {
-  return ((video as VideoWithTracks).videoTracks?.length ?? 0) > 0
-}
-
+// Track presence is not measured here: `videoTracks.length` reads 0 on many
+// HLS/MSE streams Chrome still accepts into PiP, so Chrome's own
+// requestPictureInPicture() rejection is the authority.
 function isPipReady(video: HTMLVideoElement): boolean {
   return document.pictureInPictureEnabled
     && video.readyState >= HTMLMediaElement.HAVE_METADATA
     && !video.disablePictureInPicture
     && video !== document.pictureInPictureElement
-    && hasVideoTrack(video)
 }
 
 const NONE: PipButtonDesc[] = []

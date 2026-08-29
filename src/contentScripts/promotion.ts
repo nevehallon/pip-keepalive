@@ -13,15 +13,14 @@ import { useRelayRules } from './useRelayRules'
 
 const ENTER_PIP_ACTION = 'enterpictureinpicture' as MediaSessionAction
 
-// --- eligibility (§8): playing, not already in PiP, no disablePictureInPicture,
-// has a video track. Re-checked at fire time, never cached.
-type VideoWithTracks = HTMLVideoElement & { videoTracks?: { length: number } }
-
+// --- eligibility (§8): playing, not already in PiP, no disablePictureInPicture.
+// Track presence is delegated to Chrome's requestPictureInPicture() rejection —
+// `videoTracks.length` reads 0 on many HLS/MSE streams Chrome still accepts.
+// Re-checked at fire time, never cached.
 function isEligible(video: HTMLVideoElement): boolean {
   return !video.paused
     && video !== document.pictureInPictureElement
     && !video.disablePictureInPicture
-    && ((video as VideoWithTracks).videoTracks?.length ?? 0) > 0
 }
 
 const { rules, dataReady } = useRelayRules()

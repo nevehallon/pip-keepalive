@@ -14,6 +14,16 @@ export async function requestPipForSelector(selector: string) {
   const video = element instanceof HTMLVideoElement ? element : element?.querySelector?.('video') ?? null
   if (!video)
     return { ok: false, error: 'SELECTOR_NO_MATCH' }
+  // Track presence is not measurable reliably — `videoTracks.length` is 0 on
+  // many real HLS/MSE streams that Chrome still accepts into PiP — so it is
+  // delegated to `requestPictureInPicture()` itself; its rejection (e.g.
+  // InvalidStateError, NotSupportedError) surfaces the accurate message.
+  if (!document.pictureInPictureEnabled
+    || video === document.pictureInPictureElement
+    || video.disablePictureInPicture
+    || video.readyState < HTMLMediaElement.HAVE_METADATA) {
+    return { ok: false, error: 'The video is not pip-ready' }
+  }
   try {
     await video.requestPictureInPicture()
     return { ok: true }

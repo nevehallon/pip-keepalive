@@ -1,6 +1,6 @@
 import type { AutoRule } from './matching'
 import { useWebExtensionStorage } from '~/composables/useWebExtensionStorage'
-import { nextRuleId, normalizeHost, RULES_KEY } from './matching'
+import { canonicalizeRuleList, nextRuleId, normalizeHost, RULES_KEY } from './matching'
 
 export type { AutoRule }
 
@@ -8,6 +8,13 @@ const EMPTY_RULES: AutoRule[] = []
 
 export function useRules() {
   const { data: rules, dataReady } = useWebExtensionStorage(RULES_KEY, EMPTY_RULES)
+
+  // one-time silent migration of pathless urlPatterns on the first boot read
+  void dataReady.then(() => {
+    const canonical = canonicalizeRuleList(rules.value)
+    if (canonical.some((rule, index) => rule !== rules.value[index]))
+      rules.value = canonical
+  })
 
   async function addRule(input: Omit<AutoRule, 'id'>): Promise<AutoRule> {
     await dataReady

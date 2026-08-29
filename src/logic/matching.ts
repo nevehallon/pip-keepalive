@@ -56,6 +56,13 @@ function isValidPatternHost(host: string): boolean {
   return !base.includes('*') && (base === 'localhost' || HOST_RE.test(base))
 }
 
+function hasPatternPath(pattern: string): boolean {
+  const separator = pattern.indexOf('://')
+  if (separator === -1)
+    return true
+  return pattern.slice(separator + 3).includes('/')
+}
+
 export function validateUrlPattern(pattern: string | undefined): string | null {
   const value = pattern?.trim()
   if (!value)
@@ -69,12 +76,34 @@ export function validateUrlPattern(pattern: string | undefined): string | null {
     return 'Use the http, https or * scheme'
   if (!isValidPatternHost(parsed.host))
     return 'Not a valid host in the match pattern (e.g. *.example.com)'
+  if (!hasPatternPath(value))
+    return 'path required — e.g. https://youtube.com/*'
   return null
+}
+
+export function validatePatternForRule(pattern: string | undefined, host: string): string | null {
+  const fieldError = validateUrlPattern(pattern)
+  if (fieldError)
+    return fieldError
+  if (!pattern)
+    return null
+  const parsed = parseMatchPattern(pattern.trim())
+  if (!parsed || parsed.host === '*')
+    return null
+  const base = normalizeHost(parsed.host.startsWith('*.') ? parsed.host.slice(2) : parsed.host)
+  const anchor = normalizeHost(host)
+  if (base === anchor || base.endsWith(`.${anchor}`))
+    return null
+  return `Pattern host must be within ${anchor} (e.g. https://${anchor}/*)`
 }
 
 // --- matching (spec §5) ---
 
 export function matchesUrlPattern(pattern: string, url: string): boolean {
+  // <all_urls> is the whole-web wildcard: host-deciding by definition (spec
+  // §5.1) and it has no '://' to parse, so short-circuit before parsing.
+  if (pattern === '<all_urls>')
+    return true
   const parsed = parseMatchPattern(pattern)
   if (!parsed)
     return false
@@ -119,6 +148,8 @@ function matchPatternPathRegex(path: string): RegExp {
 export function matchesRule(rule: AutoRule, url: string): boolean {
   if (!rule.enabled)
     return false
+  if (rule.urlPattern)
+    return matchesUrlPattern(rule.urlPattern, url)
   let target: URL
   try {
     target = new URL(url)
@@ -126,21 +157,35 @@ export function matchesRule(rule: AutoRule, url: string): boolean {
   catch {
     return false
   }
-  if (target.hostname.toLowerCase() !== rule.host)
-    return false
-  if (rule.urlPattern)
-    return matchesUrlPattern(rule.urlPattern, url)
-  return true
+  return target.hostname.toLowerCase() === rule.host
+}
+
+const HOST_EXACT = 0
+const HOST_WILDCARD = 1
+const HOST_STAR = 2
+
+function patternHostKind(pattern: string): number {
+  const parsed = parseMatchPattern(pattern)
+  if (!parsed || parsed.host === '*')
+    return HOST_STAR
+  if (parsed.host.includes('*.'))
+    return HOST_WILDCARD
+  return HOST_EXACT
 }
 
 function isMoreSpecific(a: AutoRule, b: AutoRule): boolean {
   const aHasPattern = a.urlPattern != null
   const bHasPattern = b.urlPattern != null
-  if (aHasPattern !== bHasPattern)
-    return aHasPattern
-  if (aHasPattern) {
+  if (aHasPattern && bHasPattern) {
+    const aKind = patternHostKind(a.urlPattern!)
+    const bKind = patternHostKind(b.urlPattern!)
+    if (aKind !== bKind)
+      return aKind < bKind
     if (a.urlPattern!.length !== b.urlPattern!.length)
       return a.urlPattern!.length > b.urlPattern!.length
+  }
+  else if (aHasPattern !== bHasPattern) {
+    return aHasPattern
   }
   return a.id < b.id
 }
@@ -154,4 +199,13 @@ export function findWinningRule(rules: AutoRule[], url: string): AutoRule | null
       winner = rule
   }
   return winner
+}
+
+export function canonicalizeRuleList(rules: AutoRule[]): AutoRule[] {
+  return rules.map((rule) => {
+    const pattern = rule.urlPattern?.trim()
+    if (pattern && !hasPatternPath(pattern))
+      return { ...rule, urlPattern: `${pattern}/*` }
+    return rule
+  })
 }

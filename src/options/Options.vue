@@ -3,7 +3,7 @@ import type { EditDraft, FieldErrors } from './EditableRow.vue'
 import type { AutoRule } from '~/logic/rules'
 import { ref } from 'vue'
 import ForceNowField from '~/components/ForceNowField.vue'
-import { validateHost, validateUrlPattern } from '~/logic/matching'
+import { validateHost, validatePatternForRule, validateUrlPattern } from '~/logic/matching'
 import { useRules } from '~/logic/rules'
 import EditableRow from './EditableRow.vue'
 
@@ -51,9 +51,15 @@ function validateSelector(selector: string): string | null {
 async function save() {
   if (!editing.value)
     return
+  const patternError = [
+    ...new Set([
+      validateUrlPattern(editing.value.urlPattern),
+      validatePatternForRule(editing.value.urlPattern, editing.value.host),
+    ].filter((error): error is string => error != null)),
+  ].join('; ')
   const errors: FieldErrors = {
     host: validateHost(editing.value.host),
-    urlPattern: validateUrlPattern(editing.value.urlPattern),
+    urlPattern: patternError || null,
     targetSelector: validateSelector(editing.value.targetSelector),
   }
   fieldErrors.value = errors

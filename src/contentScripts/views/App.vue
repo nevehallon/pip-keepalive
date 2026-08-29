@@ -44,7 +44,13 @@ const overlay = usePipReadyOverlay()
   line-height: 1;
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
   cursor: pointer;
-  transition: opacity 150ms ease, visibility 150ms ease;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 150ms ease;
+}
+.pip-keepalive-btn:not(.pip-keepalive-btn-hidden) {
+  opacity: 1;
+  visibility: visible;
 }
 .pip-keepalive-btn:hover {
   background: rgb(15 118 110);
@@ -52,9 +58,5 @@ const overlay = usePipReadyOverlay()
 .pip-keepalive-btn:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 1px;
-}
-.pip-keepalive-btn-hidden {
-  opacity: 0;
-  visibility: hidden;
 }
 </style>

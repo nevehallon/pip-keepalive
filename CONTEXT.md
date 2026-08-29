@@ -55,3 +55,25 @@ _Avoid_: (none)
 **keep-alive**:
 The existing content script guard that suppresses `visibilitychange` while PiP is active, so background tabs keep playing.
 _Avoid_: background playback fix, the fixer
+
+### Audio & cover wrapping
+
+**audio source**:
+An element whose playback has no visual track for PiP at engagement time: an `<audio>` element, or a `<video>` that Chrome rejects with `InvalidStateError` ("no video track"). Presence is never measured up front — Chrome's `requestPictureInPicture()` rejection stays the authority.
+_Avoid_: audio player, trackless video
+
+**try-then-wrap**:
+The engagement rule for audio sources: attempt the real `requestPictureInPicture()` first; the `InvalidStateError` rejection (or an `<audio>` element, which can't be requested at all) triggers the wrap. Never probe `videoTracks` up front.
+_Avoid_: detect-then-wrap, measure-then-wrap
+
+**cover wrapper**:
+The hidden `<video>` the extension constructs for an audio source: a `canvas.captureStream()` video track merged with the source's captured audio, so its PiP window shows the cover frame. Its play/pause is kept in sync with the source.
+_Avoid_: mock video, fake video, dummy video
+
+**cover frame**:
+The canvas supplying the cover wrapper's video track; an animated placeholder by default, kept "alive" by an anti-throttle redraw loop so `captureStream` doesn't freeze.
+_Avoid_: album-art canvas (conflates with asset extraction)
+
+**wrap**:
+The act of giving an audio source a cover wrapper.
+_Avoid_: mock, patch, re-route

@@ -30,5 +30,5 @@ browser.runtime.onMessage.addListener((message: unknown) => relay.sendRequest<un
 // Rule edits land here and propagate to the page world without a reload (§8).
 browser.storage.onChanged.addListener((changes, areaName) => {
   for (const [key, change] of Object.entries(changes))
-    void relay.sendRequest('storageChanged', { areaName, key, newValue: change.newValue })
+    void relay.sendRequest('storageChanged', { areaName, key, newValue: change.newValue }).catch(err => console.error('[pip-keepalive]', err))
 })

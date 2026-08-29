@@ -10,6 +10,12 @@
 // Both sides run createRelay() on their own world; requests are matched by id
 // and replies resolve the caller's promise.
 
+export interface SendOptions {
+  timeoutMs?: number
+  retries?: number
+  retryDelayMs?: number
+}
+
 export type RelaySide = 'main' | 'isolated'
 
 export const RELAY_EVENT = 'pip-keepalive:relay'
@@ -67,11 +73,49 @@ export function createRelay(side: RelaySide) {
     }
   })
 
-  function sendRequest<T = unknown>(kind: string, payload?: unknown): Promise<T> {
-    return new Promise<T>((resolve) => {
-      const requestId = String(counter++)
-      pending.set(requestId, resolve as (payload: unknown) => void)
-      post({ side, kind, requestId, payload })
+  function sendRequest<T = unknown>(kind: string, payload?: unknown, options?: SendOptions): Promise<T> {
+    const { timeoutMs = 2000, retries = 0, retryDelayMs = 100 } = options ?? {}
+    const requestId = String(counter++)
+    let attempt = 0
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    return new Promise<T>((resolve, reject) => {
+      // A settle is final: it clears the timer, drops the pending entry, and
+      // makes every later dispatch/timeout (a late reply to a re-posted boot
+      // request) a no-op, so the host is never re-served after the first ack.
+      const markSettled = () => {
+        if (settled)
+          return false
+        settled = true
+        if (timer) {
+          clearTimeout(timer)
+          timer = undefined
+        }
+        pending.delete(requestId)
+        return true
+      }
+      const dispatch = () => {
+        if (settled)
+          return
+        pending.set(requestId, (value: unknown) => {
+          if (markSettled())
+            resolve(value as T)
+        })
+        post({ side, kind, requestId, payload })
+        timer = setTimeout(() => {
+          if (settled)
+            return
+          if (attempt < retries) {
+            attempt += 1
+            timer = setTimeout(dispatch, retryDelayMs)
+          }
+          else {
+            markSettled()
+            reject(new Error(`relay timeout: ${kind}`))
+          }
+        }, timeoutMs)
+      }
+      dispatch()
     })
   }
 

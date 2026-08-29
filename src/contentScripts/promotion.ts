@@ -133,7 +133,7 @@ function updateHandler() {
 }
 
 if (window.top === window) {
-  void dataReady.then(() => updateHandler())
+  void dataReady.then(() => updateHandler()).catch(err => console.error('[pip-keepalive]', err))
   watch(rules, () => updateHandler())
 }
 

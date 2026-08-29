@@ -18,8 +18,10 @@ export function useRelayRules(): { rules: Ref<AutoRule[]>, dataReady: Promise<vo
       rules.value = Array.isArray(change.newValue) ? change.newValue as AutoRule[] : EMPTY_RULES
   })
 
-  const dataReady = relayClient.sendRequest<unknown>('get', RULES_KEY).then((value) => {
+  const dataReady = relayClient.sendRequest<unknown>('get', RULES_KEY, { timeoutMs: 400, retries: 4, retryDelayMs: 100 }).then((value) => {
     rules.value = Array.isArray(value) ? value as AutoRule[] : EMPTY_RULES
+  }).catch((err) => {
+    console.error('[pip-keepalive] rules relay failed', err)
   })
 
   return { rules, dataReady }

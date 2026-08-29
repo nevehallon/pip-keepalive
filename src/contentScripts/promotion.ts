@@ -2,6 +2,7 @@ import type { AutoRule } from '~/logic/matching'
 import { watch } from 'vue'
 import { findWinningRule } from '~/logic/matching'
 import { pickSteerTarget } from '~/logic/steering'
+import { whenDocumentElement } from './bootstrap'
 import { relayClient } from './relayClient'
 import { useRelayRules } from './useRelayRules'
 
@@ -54,6 +55,8 @@ function handleAdded(node: Node) {
   const added: HTMLVideoElement[] = []
   collectVideos(node, added)
   for (const video of added) {
+    if (tracked.has(video))
+      continue
     track(video)
     registry.push(video)
   }
@@ -75,14 +78,26 @@ function byDomOrder(a: HTMLVideoElement, b: HTMLVideoElement) {
   return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
 }
 
-new MutationObserver((records) => {
-  for (const record of records) {
-    for (const node of Array.from(record.addedNodes))
-      handleAdded(node)
-    for (const node of Array.from(record.removedNodes))
-      handleRemoved(node)
-  }
-}).observe(document.documentElement, { childList: true, subtree: true })
+// Feature A-style guarded bootstrap (§1.2): seed existing videos first, then
+// observe. Runs once document.documentElement exists so a top-level throw can't
+// kill the whole MAIN bundle; re-seeding is safe (tracked WeakSet).
+let started = false
+function startPromotion() {
+  if (started)
+    return
+  started = true
+  handleAdded(document.documentElement)
+  new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of Array.from(record.addedNodes))
+        handleAdded(node)
+      for (const node of Array.from(record.removedNodes))
+        handleRemoved(node)
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true })
+}
+
+whenDocumentElement(startPromotion)
 
 // --- pinned target (§8): the matched element, or its first <video> descendant
 // (same convention as the force-now field, §9 C3). Matches nothing → miss.

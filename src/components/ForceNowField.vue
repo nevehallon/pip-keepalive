@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { requestPipForSelector } from '~/logic/manualActions'
 import { useRules } from '~/logic/rules'
 
@@ -14,7 +14,8 @@ interface ForceResult {
   error?: string
 }
 
-const selector = ref('')
+const resolving = ref(true)
+const selector = ref('video')
 const status = ref<string | null>(null)
 const statusError = ref(false)
 const lastOk = ref(false)
@@ -50,28 +51,35 @@ function hostFromUrl(url: string | null | undefined): string | null {
 }
 
 async function resolveTarget() {
-  // A toolbar popup's current-window active tab IS the web page behind it.
-  // But the options page is itself the active tab (its own url is not
-  // http(s), and may even be absent), so there we fall back to the
-  // background's active-tab tracker, and finally to the last web-ish tab in
-  // the window, so force-now still targets a real page.
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true })
-  if (tab?.url && /^https?:/i.test(tab.url)) {
-    tabId.value = tab.id ?? null
-    host.value = hostFromUrl(tab.url)
-    return
+  try {
+    // A toolbar popup's active tab IS the web page behind it; the options page
+    // itself is non-http, so there we use the background's tracked active video
+    // tab. The tracked fallback is only legal when THIS page is the active
+    // extension tab (options, or the popup opened as a tab) — a toolbar popup
+    // hanging over a non-http tab (chrome://newtab, …) must block with a hint,
+    // never inject into some unrelated tracked tab.
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true })
+    if (tab?.url && /^https?:/i.test(tab.url)) {
+      tabId.value = tab.id ?? null
+      host.value = hostFromUrl(tab.url)
+      return
+    }
+    // The options page's own URL is null to tabs.query, so a non-http (or null)
+    // active tab is either the options page itself or a non-web tab (newtab…).
+    // The background decides which is legal to target; it never leaks an
+    // unrelated tracked tab to a toolbar popup hanging over a non-web tab.
+    const reply = await browser.runtime.sendMessage<{ tabId?: number, url?: string | null } | undefined>({ type: 'pip-keepalive-active-tab' })
+    if (reply?.tabId) {
+      tabId.value = reply.tabId
+      host.value = hostFromUrl(reply.url)
+      return
+    }
+    tabId.value = null
+    host.value = null
+    fail('force-now needs a video tab — switch tabs')
   }
-  const reply = await browser.runtime.sendMessage<{ tabId?: number, url?: string | null } | undefined>({ type: 'pip-keepalive-active-tab' })
-  if (reply?.tabId) {
-    tabId.value = reply.tabId
-    host.value = hostFromUrl(reply.url)
-    return
-  }
-  const webTabs = await browser.tabs.query({})
-  const candidate = webTabs.filter(item => item.url && /^https?:/i.test(item.url)).at(-1)
-  if (candidate) {
-    tabId.value = candidate.id ?? null
-    host.value = hostFromUrl(candidate.url)
+  finally {
+    resolving.value = false
   }
 }
 
@@ -132,6 +140,10 @@ async function saveAsRule() {
 onMounted(() => {
   void resolveTarget()
 })
+
+watch(selector, () => {
+  lastOk.value = false
+})
 </script>
 
 <template>
@@ -150,14 +162,14 @@ onMounted(() => {
         placeholder="video#main"
         @keydown.enter="force"
       >
-      <button type="button" class="btn shrink-0" :disabled="!selector.trim()" @click="force">
+      <button type="button" class="btn shrink-0" :disabled="!selector.trim() || resolving" @click="force">
         Force now
       </button>
     </div>
     <p v-if="status" class="mt-1 text-xs" :class="statusError ? 'text-red-500' : 'opacity-60'">
       {{ status }}
     </p>
-    <button v-if="lastOk" type="button" class="btn mt-2" @click="saveAsRule">
+    <button type="button" class="btn mt-2" :disabled="!lastOk" @click="saveAsRule">
       Save as rule
     </button>
   </div>

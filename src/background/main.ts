@@ -51,22 +51,75 @@ interface ActiveTab {
   url: string | null
 }
 
+interface MessageSender {
+  tab?: { id?: number }
+  url?: string
+}
+
 let activeTab: ActiveTab | null = null
+
+function isWebUrl(url: string | null | undefined): boolean {
+  return /^https?:/i.test(url ?? '')
+}
 
 browser.tabs.onActivated.addListener((info): void => {
   void browser.tabs.get(info.tabId).then((tab) => {
-    if (tab && /^https?:/i.test(tab.url ?? ''))
+    if (tab && isWebUrl(tab.url))
       activeTab = { tabId: info.tabId, url: tab.url ?? null }
   }).catch(() => {})
 })
 
 browser.tabs.onUpdated.addListener((tabId, changeInfo): void => {
-  if (/^https?:/i.test(changeInfo.url ?? '') && (activeTab == null || activeTab.tabId === tabId))
+  if (isWebUrl(changeInfo.url) && (activeTab == null || activeTab.tabId === tabId))
     activeTab = { tabId, url: changeInfo.url ?? null }
 })
 
-browser.runtime.onMessage.addListener((message: unknown) => {
+browser.tabs.onRemoved.addListener((tabId): void => {
+  if (activeTab?.tabId === tabId)
+    activeTab = null
+})
+
+// The event cache can be cold when the service worker restarts late (idle
+// suspension) or a web tab was active before this worker ever ran, so the
+// message handler self-heals instead of trusting an empty cache: fall back to
+// querying all tabs and picking the most plausible web tab.
+async function resolveActiveWebTab(): Promise<ActiveTab | null> {
+  if (activeTab) {
+    try {
+      const tab = await browser.tabs.get(activeTab.tabId)
+      if (isWebUrl(tab.url))
+        return activeTab
+    }
+    catch {
+      // tab is gone
+    }
+    activeTab = null
+  }
+  const tabs = await browser.tabs.query({})
+  const web = tabs.filter(tab => tab.id != null && isWebUrl(tab.url))
+    .sort((a, b) => Number(b.active) - Number(a.active))
+  const pick = web[0]
+  if (!pick)
+    return null
+  activeTab = { tabId: pick.id!, url: pick.url ?? null }
+  return activeTab
+}
+
+// Tracked fallback is only legal from the OPTIONS page while it is the active
+// tab. A toolbar popup's own active tab is resolved directly by the component
+// (an http tab); for a popup hanging over a non-web tab there is no safe
+// target — never inject into some unrelated tracked tab.
+async function resolveTrackedWebTab(sender: MessageSender): Promise<ActiveTab | null> {
+  if (!sender.tab || !sender.url?.startsWith(browser.runtime.getURL('dist/options/')))
+    return null
+  const [active] = await browser.tabs.query({ active: true, currentWindow: true })
+  if (!active || active.id === undefined || active.id !== sender.tab.id)
+    return null
+  return resolveActiveWebTab()
+}
+
+browser.runtime.onMessage.addListener((message: unknown, sender: MessageSender) => {
   if (message && typeof message === 'object' && (message as { type?: string }).type === 'pip-keepalive-active-tab')
-    return Promise.resolve(activeTab)
+    return resolveTrackedWebTab(sender)
   return undefined
 })

@@ -6,7 +6,7 @@ function makeVideos(n: number): HTMLVideoElement[] {
 }
 
 const alwaysEligible = () => true
-const rankOf = (map: Map<HTMLVideoElement, number>) => (video: HTMLVideoElement) => map.get(video) ?? 0
+const rankOf = (map: Map<HTMLMediaElement, number>) => (video: HTMLMediaElement) => map.get(video) ?? 0
 
 describe('pickSteerTarget', () => {
   it('returns null with no candidates', () => {
@@ -20,13 +20,13 @@ describe('pickSteerTarget', () => {
 
   it('prefers the most recently played video over DOM order', () => {
     const [a, b, c] = makeVideos(3)
-    const recent = new Map<HTMLVideoElement, number>([[b, 1]])
+    const recent = new Map<HTMLMediaElement, number>([[b, 1]])
     expect(pickSteerTarget({ candidates: [a, b, c], isEligible: alwaysEligible, playRank: rankOf(recent) })).toBe(b)
   })
 
   it('ranks by recency, not by registration order', () => {
     const [x, y] = makeVideos(2)
-    const recent = new Map<HTMLVideoElement, number>([[y, 2], [x, 1]])
+    const recent = new Map<HTMLMediaElement, number>([[y, 2], [x, 1]])
     expect(pickSteerTarget({ candidates: [x, y], isEligible: alwaysEligible, playRank: rankOf(recent) })).toBe(y)
   })
 

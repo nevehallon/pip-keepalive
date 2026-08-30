@@ -1,15 +1,16 @@
 // Steering precedence at fire time (spec §8): pinned target → most-recently
 // played → first in DOM. Pinning is strict: a pinned-target miss is a no-op,
-// and a pinned but ineligible video never falls back to another one.
+// and a pinned but ineligible media element never falls back to another one.
+// Candidates are media (videos and audio sources), per-feature eligibility.
 export interface SteeringInput {
-  candidates: HTMLVideoElement[]
-  isEligible: (video: HTMLVideoElement) => boolean
-  playRank: (video: HTMLVideoElement) => number
+  candidates: HTMLMediaElement[]
+  isEligible: (media: HTMLMediaElement) => boolean
+  playRank: (media: HTMLMediaElement) => number
   /** undefined = no pinned selector on the winning rule */
-  pinned?: { matched: boolean, video: HTMLVideoElement | null }
+  pinned?: { matched: boolean, video: HTMLMediaElement | null }
 }
 
-export function pickSteerTarget(input: SteeringInput): HTMLVideoElement | null {
+export function pickSteerTarget(input: SteeringInput): HTMLMediaElement | null {
   if (input.pinned) {
     if (!input.pinned.matched)
       return null

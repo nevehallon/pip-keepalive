@@ -3,6 +3,7 @@ import { watch } from 'vue'
 import { findWinningRule } from '~/logic/matching'
 import { pickSteerTarget } from '~/logic/steering'
 import { whenDocumentElement } from './bootstrap'
+import { wrap as coverWrap, isCoverWrapper } from './cover'
 import { relayClient } from './relayClient'
 import { useRelayRules } from './useRelayRules'
 
@@ -17,62 +18,67 @@ const ENTER_PIP_ACTION = 'enterpictureinpicture' as MediaSessionAction
 // --- eligibility (§8): playing, not already in PiP, no disablePictureInPicture.
 // Track presence is delegated to Chrome's requestPictureInPicture() rejection —
 // `videoTracks.length` reads 0 on many HLS/MSE streams Chrome still accepts.
-// Re-checked at fire time, never cached.
-function isEligible(video: HTMLVideoElement): boolean {
-  return !video.paused
-    && video !== document.pictureInPictureElement
-    && !video.disablePictureInPicture
+// Re-checked at fire time, never cached. Audio sources are eligible by playing
+// alone (audio→wrap handling happens at steer time).
+function isEligible(media: HTMLMediaElement): boolean {
+  return !media.paused
+    && media !== document.pictureInPictureElement
+    && (media instanceof HTMLVideoElement ? !media.disablePictureInPicture : true)
 }
 
 const { rules, dataReady } = useRelayRules()
 
-// --- candidate registry: live set of <video> elements per document, kept in
+// --- candidate registry: live set of media elements per document, kept in
 // DOM-ish order by a MutationObserver (spec §8).
-const registry: HTMLVideoElement[] = []
-const tracked = new WeakSet<HTMLVideoElement>()
+const registry: HTMLMediaElement[] = []
+const tracked = new WeakSet<HTMLMediaElement>()
 let playSeq = 0
-const playRank = new WeakMap<HTMLVideoElement, number>()
+const playRank = new WeakMap<HTMLMediaElement, number>()
 
-function track(video: HTMLVideoElement) {
-  if (tracked.has(video))
+function track(media: HTMLMediaElement) {
+  if (tracked.has(media))
     return
-  tracked.add(video)
-  video.addEventListener('play', () => {
-    playRank.set(video, ++playSeq)
+  tracked.add(media)
+  media.addEventListener('play', () => {
+    playRank.set(media, ++playSeq)
   })
 }
 
-function collectVideos(node: Node, into: HTMLVideoElement[]) {
-  if (node instanceof HTMLVideoElement) {
-    into.push(node)
+function collectMedia(node: Node, into: HTMLMediaElement[]) {
+  if (node instanceof HTMLMediaElement) {
+    if (!isCoverWrapper(node))
+      into.push(node)
     return
   }
-  if (node.nodeType === Node.ELEMENT_NODE)
-    into.push(...Array.from((node as HTMLElement).querySelectorAll('video')))
+  if (node.nodeType === Node.ELEMENT_NODE) {
+    const elements = Array.from((node as HTMLElement).querySelectorAll('video, audio'))
+    if (elements.length > 0)
+      into.push(...elements.filter((el): el is HTMLMediaElement => el instanceof HTMLMediaElement && !isCoverWrapper(el)))
+  }
 }
 
 function handleAdded(node: Node) {
-  const added: HTMLVideoElement[] = []
-  collectVideos(node, added)
-  for (const video of added) {
-    if (tracked.has(video))
+  const added: HTMLMediaElement[] = []
+  collectMedia(node, added)
+  for (const media of added) {
+    if (tracked.has(media))
       continue
-    track(video)
-    registry.push(video)
+    track(media)
+    registry.push(media)
   }
 }
 
 function handleRemoved(node: Node) {
-  const removed: HTMLVideoElement[] = []
-  collectVideos(node, removed)
-  for (const video of removed) {
-    const index = registry.indexOf(video)
+  const removed: HTMLMediaElement[] = []
+  collectMedia(node, removed)
+  for (const media of removed) {
+    const index = registry.indexOf(media)
     if (index !== -1)
       registry.splice(index, 1)
   }
 }
 
-function byDomOrder(a: HTMLVideoElement, b: HTMLVideoElement) {
+function byDomOrder(a: HTMLMediaElement, b: HTMLMediaElement) {
   if (a === b)
     return 0
   return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
@@ -99,16 +105,19 @@ function startPromotion() {
 
 whenDocumentElement(startPromotion)
 
-// --- pinned target (§8): the matched element, or its first <video> descendant
-// (same convention as the force-now field, §9 C3). Matches nothing → miss.
-function resolvePinned(rule: AutoRule): { matched: boolean, video: HTMLVideoElement | null } | undefined {
+// --- pinned target (§8): the matched element, or its first media descendant
+// (same convention as the force-now field, §9 C3). Matches nothing, or only
+// the engine's own wrapper, → miss.
+function resolvePinned(rule: AutoRule): { matched: boolean, video: HTMLMediaElement | null } | undefined {
   if (!rule.targetSelector)
     return undefined
   const element = document.querySelector(rule.targetSelector)
   if (!element)
     return { matched: false, video: null }
-  const video = element instanceof HTMLVideoElement ? element : element.querySelector('video')
-  return { matched: true, video }
+  const media = element instanceof HTMLMediaElement ? element : element.querySelector('video, audio') as HTMLMediaElement | Element | null
+  if (!media || (media instanceof HTMLMediaElement && isCoverWrapper(media)))
+    return { matched: false, video: null }
+  return { matched: true, video: media instanceof HTMLMediaElement ? media : null }
 }
 
 // --- steering at fire time: re-validates guards 1–4 on the current ruleset and
@@ -122,15 +131,33 @@ function steer() {
   const target = pickSteerTarget({
     candidates: registry.slice().sort(byDomOrder),
     isEligible,
-    playRank: video => playRank.get(video) ?? 0,
+    playRank: media => playRank.get(media) ?? 0,
     pinned: resolvePinned(winning),
   })
   if (!target)
     return
   // Chrome grants the handler activation, so this is not a user gesture; the
-  // auto path never consumes one (guard 4). requestPictureInPicture can still
-  // reject (e.g. already entering) — swallowed.
-  void target.requestPictureInPicture().catch(() => {})
+  // auto path never consumes one (guard 4). Audio sources (and videos Chrome
+  // rejects for having no video track) are wrapped by the cover engine and the
+  // wrapper promoted instead, still inside this same handler tick.
+  if (target instanceof HTMLAudioElement) {
+    void coverWrap(target).then((wrapped) => {
+      if (wrapped.ok)
+        void wrapped.wrapper.requestPictureInPicture().catch(() => {})
+    })
+    return
+  }
+  const video = target as HTMLVideoElement
+  void video.requestPictureInPicture().catch((reason: unknown) => {
+    if (reason instanceof DOMException
+      && reason.name === 'InvalidStateError'
+      && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      void coverWrap(video).then((wrapped) => {
+        if (wrapped.ok)
+          void wrapped.wrapper.requestPictureInPicture().catch(() => {})
+      })
+    }
+  })
 }
 
 // --- handler lifecycle: register while an enabled rule matches, unregister

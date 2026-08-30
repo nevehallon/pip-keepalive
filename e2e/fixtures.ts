@@ -23,6 +23,9 @@ export const test = base.extend<{
       channel: headless ? 'chromium' : undefined,
       args: [
         ...(headless ? ['--headless=new'] : []),
+        // Headless throttles autoplay; the audio fixture must start playing for
+        // captureStream to yield an audio track.
+        '--autoplay-policy=no-user-gesture-required',
         `--disable-extensions-except=${extensionPath}`,
         `--load-extension=${extensionPath}`,
       ],

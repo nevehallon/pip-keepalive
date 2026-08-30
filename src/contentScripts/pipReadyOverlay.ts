@@ -1,5 +1,7 @@
 import { shallowRef } from 'vue'
 
+import { wrap } from './cover'
+
 // Feature C1 — hover overlay button (spec §9). Runs in the page's world (no
 // extension APIs, only DOM). Per document it tracks pip-ready <video>s and
 // shows a fixed button at the video's top-right on hover or keyboard focus.
@@ -157,7 +159,20 @@ export function usePipReadyOverlay() {
 
   function enterPip(video: HTMLVideoElement) {
     try {
-      void video.requestPictureInPicture().catch(() => {})
+      void video.requestPictureInPicture().catch((reason: unknown) => {
+        // Track presence is delegated to the platform: a "no video track"
+        // rejection (InvalidStateError) on a video with metadata means
+        // try-then-wrap (handoff-spec §3) — give it a cover wrapper and
+        // promote that instead, still inside this real click gesture.
+        if (reason instanceof DOMException
+          && reason.name === 'InvalidStateError'
+          && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+          void wrap(video).then((result) => {
+            if (result.ok)
+              void result.wrapper.requestPictureInPicture().catch(() => {})
+          })
+        }
+      })
     }
     catch {
       // site/browser rejected synchronously (unsupported) — swallow

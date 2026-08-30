@@ -15,11 +15,11 @@ The browser entering PiP for a video at tab-switch time. "Fire" is the verb for 
 _Avoid_: auto-PiP (ambiguous — the browser feature vs our steering)
 
 **eligibility**:
-Whether a video qualifies for promotion at a given moment: playing, not already in PiP, no `disablePictureInPicture`. Track presence is never measured up front — `videoTracks.length` reads 0 on HLS/MSE streams Chrome still accepts into PiP — so Chrome's own `requestPictureInPicture()` rejection is the authority.
+Whether a video or audio source qualifies for promotion at a given moment: playing, not already in PiP, and — for videos — no `disablePictureInPicture`. Track presence is never measured up front — `videoTracks.length` reads 0 on HLS/MSE streams Chrome still accepts into PiP — so Chrome's own `requestPictureInPicture()` rejection is the authority.
 _Avoid_: playable, valid, promotable
 
 **candidate registry**:
-The live set of eligible videos a content script maintains per document (MutationObserver + `storage.onChanged`); promotion picks from it at fire time.
+The live set of eligible videos and audio sources a content script maintains per document (MutationObserver + `storage.onChanged`); promotion picks from it at fire time.
 _Avoid_: video list, cache
 
 **pip-ready**:
@@ -27,7 +27,7 @@ Whether a video can enter PiP given a user gesture right now: `pictureInPictureE
 _Avoid_: eligible, promotable (both over-broad — they imply playing)
 
 **heuristic precedence**:
-The fallback target-selection order when a rule has no pinned target: most-recently-started playing video, else first `<video>` in DOM.
+The fallback target-selection order when a rule has no pinned target: most-recently-started playing video or audio source, else first media element (`<video>` or `<audio>`) in DOM.
 _Avoid_: default target, auto-detect
 
 **pinned target**:

@@ -34,6 +34,12 @@ function describeError(name: string): string {
       return 'Picture-in-Picture is not supported on this page'
     case 'InvalidStateError':
       return 'The video is not pip-ready'
+    case 'WRAP_UNAVAILABLE':
+      return 'The audio wrapper is unavailable on this page'
+    case 'NO_CAPTURE_SUPPORT':
+      return 'This audio source cannot be captured'
+    case 'NO_AUDIO_TRACK':
+      return 'This source is not producing audio yet'
     default:
       return name
   }

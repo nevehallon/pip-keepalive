@@ -2,7 +2,9 @@ import { createApp } from 'vue'
 import { setupApp } from '~/logic/common-setup'
 import { relayClient } from './relayClient'
 import App from './views/App.vue'
+import './cover'
 import './keepAlive'
+import './pickerMount'
 import './promotion'
 
 // This script runs in the page's MAIN world: no extension APIs exist here, and

@@ -1,4 +1,6 @@
 import { requestPipBySrc } from '~/logic/manualActions'
+import { RULES_KEY } from '~/logic/matching'
+import { seedStarterRules } from '~/logic/starterRules'
 
 // only on dev mode
 if (import.meta.hot) {
@@ -12,23 +14,57 @@ if (import.meta.hot) {
 // tab.
 
 const CONTEXT_MENU_ID = 'pip-keepalive-enter-pip'
+const PICKER_MENU_ID = 'pip-keepalive-find-media'
+const SHOW_PICKER = 'pip-keepalive-show-picker'
 
-browser.runtime.onInstalled.addListener((): void => {
+browser.runtime.onInstalled.addListener(async (details): Promise<void> => {
   try {
+    // Clear any stale menu tree from prior dev reloads so IDs never collide or
+    // orphan (an orphaned menu sends clicks to a background that no longer
+    // exists). Await the removal so create() below never races a half-deleted
+    // tree.
+    await browser.contextMenus.removeAll()
+    // C2 — direct PiP for the right-clicked video element (contexts: video).
     browser.contextMenus.create({
       id: CONTEXT_MENU_ID,
       title: 'Picture in Picture',
       contexts: ['video'],
     })
+    // Media picker — available anywhere on a page so media hidden behind site
+    // UI (e.g. YouTube Music) can still be promoted. A single static item that
+    // tells the page world to render the in-page floating picker (the element
+    // list itself is dynamic, so it cannot be a native submenu).
+    browser.contextMenus.create({
+      id: PICKER_MENU_ID,
+      title: 'Find Media to PiP',
+      contexts: ['page', 'all'],
+    })
   }
   catch {
     // already registered
   }
+
+  if (details.reason === 'install') {
+    void browser.storage.sync.get(RULES_KEY).then((stored) => {
+      const seeded = seedStarterRules(stored)
+      if (seeded && seeded.length)
+        return browser.storage.sync.set({ [RULES_KEY]: seeded })
+    }).catch(() => {})
+  }
 })
 
-browser.contextMenus.onClicked.addListener((info): void => {
-  const tabId = (info as unknown as { tabId?: number }).tabId
-  if (info.menuItemId !== CONTEXT_MENU_ID || tabId == null)
+browser.contextMenus.onClicked.addListener((info, tab): void => {
+  const tabId = tab?.id
+  if (tabId == null)
+    return
+  if (info.menuItemId === PICKER_MENU_ID) {
+    // Tell the page world to render the in-page floating media picker at where
+    // the user right-clicked. The picker lives in the page world (it reads live
+    // media + the wrap engine), so this is just a ping — no native submenu.
+    void browser.tabs.sendMessage(tabId, { type: SHOW_PICKER }).catch(() => {})
+    return
+  }
+  if (info.menuItemId !== CONTEXT_MENU_ID)
     return
   // Curried gesture (spec §9 C4): executeScript is called synchronously inside
   // the context-menu click, so the injected script runs with a trusted

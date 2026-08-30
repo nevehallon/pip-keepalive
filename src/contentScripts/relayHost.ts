@@ -24,8 +24,17 @@ relay.serve('getUrl', async (path) => {
 })
 
 // Runtime messages (e.g. the popup's video-count probe) are answered by the
-// page world; the host forwards and returns the reply as the response.
-browser.runtime.onMessage.addListener((message: unknown) => relay.sendRequest<unknown>('runtimeMessage', message))
+// page world; the host forwards and returns the reply as the response. The
+// in-page media picker command is routed to its own relay kind so it can have
+// a dedicated MAIN-world servant without colliding with the generic
+// 'runtimeMessage' handler that answers video-count.
+browser.runtime.onMessage.addListener((message: unknown) => {
+  const kind = (message as { type?: unknown } | null)?.type === 'pip-keepalive-show-picker'
+    ? 'pickerShow'
+    : 'runtimeMessage'
+  const result = relay.sendRequest<unknown>(kind, message)
+  return result
+})
 
 // Rule edits land here and propagate to the page world without a reload (§8).
 browser.storage.onChanged.addListener((changes, areaName) => {
